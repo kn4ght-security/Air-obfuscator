@@ -119,22 +119,55 @@
       }
       function scanMacros(src) {
         var ALL = [
-          { key: "AR_OBFUSCATED",      label: "AR_OBFUSCATED",       desc: "Compile-time true flag" },
-          { key: "AR_LINE",            label: "AR_LINE",              desc: "Inlined line number" },
-          { key: "AR_ENCSTR",          label: "AR_ENCSTR(…)",         desc: "String pool encryption" },
-          { key: "AR_ENCNUM",          label: "AR_ENCNUM(…)",         desc: "Number encoding" },
-          { key: "AR_OPAQUE",          label: "AR_OPAQUE(…)",         desc: "Opaque predicate" },
-          { key: "AR_CRASH",           label: "AR_CRASH()",           desc: "Hard crash injection" },
-          { key: "AR_ANTIHOOK_SILENT", label: "AR_ANTIHOOK_SILENT()", desc: "Silent hook check" },
-          { key: "AR_ANTIHOOK",        label: "AR_ANTIHOOK()",        desc: "Anti-hook guard" },
-          { key: "AR_ANTIDUMP",        label: "AR_ANTIDUMP()",        desc: "Anti-dump string scrambler" },
-          { key: "AR_FAKEENV",         label: "AR_FAKEENV()",         desc: "Fake-env global poisoner" },
-          { key: "AR_DEADFUNC",        label: "AR_DEADFUNC(…)",       desc: "Dead decoy function injector" },
-          { key: "AR_STRBLEND",        label: "AR_STRBLEND(…)",       desc: "String concat splitter" },
-          { key: "AR_NO_VIRTUALIZE",   label: "AR_NO_VIRTUALIZE()",   desc: "Skip VM on function" },
-          { key: "AR_VIRTUALIZE",      label: "AR_VIRTUALIZE()",      desc: "Force VM on function" },
-          { key: "AR_JIT_MAX",         label: "AR_JIT_MAX()",         desc: "Max JIT tier" },
-          { key: "AR_VM_MAX",          label: "AR_VM_MAX()",          desc: "Max VM protection" },
+          // ── per-function attributes ─────────────────────────────────────
+          { key: "AR_ATTRIBUTES",      label: "AR_ATTRIBUTES(…)",      desc: "Per-function protection attributes" },
+          { key: "AR_SECURE",          label: "AR_SECURE",             desc: "Attribute: VM heavy + all guards" },
+          { key: "AR_BALANCED",        label: "AR_BALANCED",           desc: "Attribute: VM light + silent hook check" },
+          { key: "AR_FAST",            label: "AR_FAST",               desc: "Attribute: VM none, no guards (dev)" },
+          { key: "AR_ENCRYPT",         label: "AR_ENCRYPT",            desc: "Attribute: encrypt string/number pool" },
+          { key: "AR_ENCRYPT_KEY",     label: "AR_ENCRYPT_KEY(…)",     desc: "Attribute: encrypt with named key watermark" },
+          { key: "AR_VM_NONE",         label: "AR_VM_NONE",            desc: "Attribute: skip VM on this function" },
+          { key: "AR_VM_LIGHT",        label: "AR_VM_LIGHT",           desc: "Attribute: light VM (CFF)" },
+          { key: "AR_VM_HEAVY",        label: "AR_VM_HEAVY",           desc: "Attribute: full VM encode" },
+          { key: "AR_GUARD_HOOK",      label: "AR_GUARD_HOOK",         desc: "Attribute: anti-hook crash at entry" },
+          { key: "AR_GUARD_HOOK_SILENT",label:"AR_GUARD_HOOK_SILENT",  desc: "Attribute: anti-hook silent at entry" },
+          { key: "AR_GUARD_ENV",       label: "AR_GUARD_ENV",          desc: "Attribute: fakeenv at entry" },
+          { key: "AR_GUARD_TRUST",     label: "AR_GUARD_TRUST",        desc: "Attribute: trustcheck at entry" },
+          { key: "AR_GUARD_SCOPE",     label: "AR_GUARD_SCOPE",        desc: "Attribute: scopelock at entry" },
+          { key: "AR_INLINE",          label: "AR_INLINE",             desc: "Attribute: inline hint" },
+          { key: "AR_NO_UPVALUES",     label: "AR_NO_UPVALUES",        desc: "Attribute: no upvalue capture hint" },
+          { key: "AR_UNROLL",          label: "AR_UNROLL",             desc: "Attribute: loop unroll hint" },
+          { key: "AR_DEADCODE",        label: "AR_DEADCODE(…)",        desc: "Attribute: decoy funcs before function" },
+          { key: "AR_SPIN",            label: "AR_SPIN(…)",            desc: "Attribute: bogospin at entry" },
+          // ── compile-time flags ──────────────────────────────────────────
+          { key: "AR_OBFUSCATED",      label: "AR_OBFUSCATED",        desc: "Compile-time true flag" },
+          { key: "AR_LINE",            label: "AR_LINE",               desc: "Inlined line number" },
+          // ── string / number encoding ────────────────────────────────────
+          { key: "AR_ENCSTR",          label: "AR_ENCSTR(…)",          desc: "String pool encryption" },
+          { key: "AR_ENCNUM",          label: "AR_ENCNUM(…)",          desc: "Number encoding" },
+          { key: "AR_OPAQUE",          label: "AR_OPAQUE(…)",          desc: "Opaque predicate wrapper" },
+          { key: "AR_STRBLEND",        label: "AR_STRBLEND(…)",        desc: "String concat splitter" },
+          // ── control-flow / crash ────────────────────────────────────────
+          { key: "AR_CRASH",           label: "AR_CRASH()",            desc: "Hard crash injection" },
+          { key: "AR_DEADBLOCK",       label: "AR_DEADBLOCK()",        desc: "Unreachable dead branch" },
+          { key: "AR_BOGOSPIN",        label: "AR_BOGOSPIN(…)",        desc: "Junk work loop (timing noise)" },
+          // ── environment / hook detection ────────────────────────────────
+          { key: "AR_ANTIHOOK_SILENT", label: "AR_ANTIHOOK_SILENT()",  desc: "Silent hook check (no crash)" },
+          { key: "AR_ANTIHOOK",        label: "AR_ANTIHOOK()",         desc: "Anti-hook hard crash guard" },
+          { key: "AR_FAKEENV",         label: "AR_FAKEENV()",          desc: "Shadow Roblox globals with dead proxies" },
+          { key: "AR_TRUSTCHECK",      label: "AR_TRUSTCHECK()",       desc: "Verify getfenv(0) identity" },
+          // ── bytecode / dump hardening ───────────────────────────────────
+          { key: "AR_ANTIDUMP",        label: "AR_ANTIDUMP()",         desc: "Char-arithmetic constant-pool scrambler" },
+          { key: "AR_HASHCHECK",       label: "AR_HASHCHECK()",        desc: "XOR source-hash integrity guard" },
+          // ── source noise ────────────────────────────────────────────────
+          { key: "AR_DEADFUNC",        label: "AR_DEADFUNC(…)",        desc: "Dead decoy function injector" },
+          { key: "AR_WATERMARK",       label: "AR_WATERMARK(…)",       desc: "Invisible encoded runtime watermark" },
+          { key: "AR_SCOPELOCK",       label: "AR_SCOPELOCK()",        desc: "Upvalue identity chain lock" },
+          // ── no-op markers (stripped) ────────────────────────────────────
+          { key: "AR_NO_VIRTUALIZE",   label: "AR_NO_VIRTUALIZE()",    desc: "Skip VM on this function" },
+          { key: "AR_VIRTUALIZE",      label: "AR_VIRTUALIZE()",       desc: "Force VM on this function" },
+          { key: "AR_JIT_MAX",         label: "AR_JIT_MAX()",          desc: "Max JIT tier hint" },
+          { key: "AR_VM_MAX",          label: "AR_VM_MAX()",           desc: "Max VM protection hint" },
         ];
         var found = [];
         var text = src instanceof Uint8Array
