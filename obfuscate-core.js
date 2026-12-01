@@ -1305,3 +1305,47 @@ function renderUltra(srcBytes, report) {
 self.ObfuscateCore.decoyFunctions = decoyFunctions;
 self.ObfuscateCore.fakeEnvBlock   = fakeEnvBlock;
 self.ObfuscateCore.strBlend       = strBlend;
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  BUFF PACK — AST parser + structural pipeline + real custom VM compiler.
+//  New modes:
+//    ast       tokenizer -> parser -> strip comments / rename locals / encode
+//              strings / encode numbers / opaque predicates / dead code, then
+//              the legacy plain outer encoder.
+//    vmheavy   ast pipeline + bytecode-VM compile of eligible top-level
+//              functions, wrapped in the legacy complex (4-layer) renderer.
+//  Any stage that fails falls back to the code produced so far; functions the
+//  VM compiler cannot lower stay as original source.
+// ═══════════════════════════════════════════════════════════════════════════
+(function () {
+  var _orig = ObfuscateCore.obfuscate;
+  ObfuscateCore.obfuscate = function obfuscateBuff(srcBytes, report, mode) {
+    if (mode === "ast" || mode === "vmheavy") {
+      if (!self.AirPipeline) {
+        // modules failed to load; fall back to a legacy renderer instead of
+        // throwing and losing the user's result.
+        return _orig(srcBytes, report, mode === "vmheavy" ? "complex" : "plain");
+      }
+      report(0.04, "Tokenizing and parsing AST...");
+      var text = new TextDecoder().decode(srcBytes);
+      var result = self.AirPipeline.run(text, {
+        seed: (Math.random() * 0xffffffff) >>> 0,
+        encodeNumbers: true,
+        opaquePredicates: mode === "vmheavy" ? 3 : 2,
+        deadCode: mode === "vmheavy" ? 2 : 1,
+        vmCompile: mode === "vmheavy"
+      });
+      var s = result.stats || {};
+      if (s.errors && s.errors.length) report(0.38, s.errors.length + " stage(s) safely skipped...");
+      report(0.45, (s.vmCompiled || 0) + " function(s) in custom VM; wrapping outer layers...");
+      var wrapped = new TextEncoder().encode(result.code);
+      return _orig(wrapped, function (p, label) {
+        report(0.45 + p * 0.55, label);
+      }, mode === "vmheavy" ? "complex" : "plain");
+    }
+    return _orig(srcBytes, report, mode);
+  };
+  ObfuscateCore.pipeline = function (src, opts) {
+    return self.AirPipeline.run(src, opts);
+  };
+})();
