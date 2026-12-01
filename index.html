@@ -24,9 +24,7 @@
       <option value="plain" selected>Standard</option>
       <option value="cff">Control-flow flattening (CFF)</option>
       <option value="vm">VM v2 (two-stage encoder)</option>
-      <option value="ast">AST structural (parser + renamer + encoders)</option>
       <option value="complex">Complex (4-layer + flattened)</option>
-      <option value="vmheavy">VM-heavy (real compiler VM + complex layers)</option>
       <option value="ultra">Ultra (6-layer + decoys + flattened)</option>
     </select>
 
@@ -63,19 +61,6 @@
 <footer>Air Obfuscator &middot; <a href="terms.html">Terms</a> &middot; <a href="policy.html">Privacy Policy</a></footer>
 
 <script src="snow.js"></script>
-<script src="modules/air-util.js"></script>
-<script src="modules/air-opcodes.js"></script>
-<script src="modules/air-tokenizer.js"></script>
-<script src="modules/air-parser.js"></script>
-<script src="modules/compiler/air-compiler.js"></script>
-<script src="modules/compiler/air-vm.js"></script>
-<script src="modules/passes/stripComments.js"></script>
-<script src="modules/passes/renameLocals.js"></script>
-<script src="modules/passes/encodeStrings.js"></script>
-<script src="modules/passes/encodeNumbers.js"></script>
-<script src="modules/passes/opaquePredicates.js"></script>
-<script src="modules/passes/deadCode.js"></script>
-<script src="modules/air-pipeline.js"></script>
 <script src="obfuscate-core.js"></script>
 <script src="app.js"></script>
 </body>

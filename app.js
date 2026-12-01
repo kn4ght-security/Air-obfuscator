@@ -161,8 +161,9 @@
           { key: "AR_HASHCHECK",       label: "AR_HASHCHECK()",        desc: "XOR source-hash integrity guard" },
           // ── source noise ────────────────────────────────────────────────
           { key: "AR_DEADFUNC",        label: "AR_DEADFUNC(…)",        desc: "Dead decoy function injector" },
-          { key: "AR_WATERMARK",       label: "AR_WATERMARK(…)",       desc: "Invisible encoded runtime watermark" },
-          { key: "AR_SCOPELOCK",       label: "AR_SCOPELOCK()",        desc: "Upvalue identity chain lock" },
+          { key: "AR_WATERMARK",        label: "AR_WATERMARK(…)",        desc: "Invisible encoded runtime watermark" },
+          { key: "AR_SCOPELOCK",        label: "AR_SCOPELOCK()",         desc: "Upvalue identity chain lock" },
+          { key: "AR_ANTI_ENVLOGGER",   label: "AR_ANTI_ENVLOGGER()",    desc: "Random subset of 20 env-logger detection probes" },
           // ── no-op markers (stripped) ────────────────────────────────────
           { key: "AR_NO_VIRTUALIZE",   label: "AR_NO_VIRTUALIZE()",    desc: "Skip VM on this function" },
           { key: "AR_VIRTUALIZE",      label: "AR_VIRTUALIZE()",       desc: "Force VM on this function" },
