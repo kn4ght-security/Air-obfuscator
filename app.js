@@ -117,6 +117,8 @@
         showBar(false);
         return;
       }
+      // decode source text once so both compiler and macro scanner use it
+      var sourceText = new TextDecoder().decode(bytes);
       function scanMacros(src) {
         var ALL = [
           // ── per-function attributes ─────────────────────────────────────
@@ -204,13 +206,18 @@
         outputPanel.insertBefore(wrap, outputPanel.firstChild);
       }
 
-      function finish(result) {
+      function finish(result, expandedSize) {
         showBar(false);
         setProcessing(false);
-        setStatus("Obfuscated " + fmtSize(bytes.byteLength) + " of source.", "ok");
+        var info = "Obfuscated " + fmtSize(bytes.byteLength) + " of source";
+        if (expandedSize && expandedSize !== bytes.byteLength) {
+          info += " → " + fmtSize(expandedSize) + " after macro expansion";
+        }
+        info += " → " + fmtSize(result.length) + " output.";
+        setStatus(info, "ok");
         output.textContent = result;
         outputPanel.style.display = "block";
-        var macros = scanMacros(bytes);
+        var macros = scanMacros(sourceText);
         renderMacroPins(macros);
         outputPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
@@ -220,16 +227,19 @@
         setStatus("Failed: " + msg, "err");
       }
 
-      // runs on the main thread when a Worker can't be used (e.g. the page
-      // was opened as a local file:// page, which some browsers block workers on)
+      // runs on the main thread when a Worker can't be used (e.g. file://)
       function runWithoutWorker(reason) {
         setStatus((reason ? reason + " \u2014 " : "") + "running without a background worker...");
         setTimeout(function () {
           try {
-            var result = self.ObfuscateCore.obfuscate(bytes, function (p, label) {
+            // Stage 1: compiler
+            var expanded = self.Compiler ? self.Compiler.compile(sourceText) : sourceText;
+            // Stage 2: encode
+            var srcBytes = new TextEncoder().encode(expanded);
+            var result = self.ObfuscateCore.obfuscate(srcBytes, function (p, label) {
               barFill.style.width = Math.round(p * 100) + "%";
             }, protectionSel.value);
-            finish(result);
+            finish(result, expanded.length);
           } catch (err) {
             fail(String((err && err.message) || err));
           }
@@ -260,7 +270,7 @@
           barFill.style.width = Math.round(msg.progress * 100) + "%";
           setStatus(msg.label);
         } else if (msg.type === "done") {
-          finish(msg.result);
+          finish(msg.result, msg.expandedSize);
         } else if (msg.type === "error") {
           fail(msg.error);
         }
@@ -268,9 +278,9 @@
       worker.onerror = function () {
         runWithoutWorker("Background worker failed to load");
       };
-      // transfer the buffer so a big file doesn't get copied twice
-      var buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      worker.postMessage({ buffer: buf, mode: protectionSel.value }, [buf]);
+      // Send source as a string so worker.js can run compiler.js first,
+      // then pass the expanded source into obfuscate-core.js for encoding.
+      worker.postMessage({ src: sourceText, mode: protectionSel.value });
     });
   });
 
