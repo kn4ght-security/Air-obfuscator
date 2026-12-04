@@ -161,9 +161,8 @@
           { key: "AR_HASHCHECK",       label: "AR_HASHCHECK()",        desc: "XOR source-hash integrity guard" },
           // ── source noise ────────────────────────────────────────────────
           { key: "AR_DEADFUNC",        label: "AR_DEADFUNC(…)",        desc: "Dead decoy function injector" },
-          { key: "AR_WATERMARK",        label: "AR_WATERMARK(…)",        desc: "Invisible encoded runtime watermark" },
-          { key: "AR_SCOPELOCK",        label: "AR_SCOPELOCK()",         desc: "Upvalue identity chain lock" },
-          { key: "AR_ANTI_ENVLOGGER",   label: "AR_ANTI_ENVLOGGER()",    desc: "Random subset of 20 env-logger detection probes" },
+          { key: "AR_WATERMARK",       label: "AR_WATERMARK(…)",       desc: "Invisible encoded runtime watermark" },
+          { key: "AR_SCOPELOCK",       label: "AR_SCOPELOCK()",        desc: "Upvalue identity chain lock" },
           // ── no-op markers (stripped) ────────────────────────────────────
           { key: "AR_NO_VIRTUALIZE",   label: "AR_NO_VIRTUALIZE()",    desc: "Skip VM on this function" },
           { key: "AR_VIRTUALIZE",      label: "AR_VIRTUALIZE()",       desc: "Force VM on this function" },
@@ -210,7 +209,8 @@
         setStatus("Obfuscated " + fmtSize(bytes.byteLength) + " of source.", "ok");
         output.textContent = result;
         outputPanel.style.display = "block";
-        var macros = scanMacros(bytes);
+        var macros = scanMacros(typeof bytes !== "string"
+          ? new TextDecoder().decode(bytes) : bytes);
         renderMacroPins(macros);
         outputPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
       }
@@ -226,7 +226,12 @@
         setStatus((reason ? reason + " \u2014 " : "") + "running without a background worker...");
         setTimeout(function () {
           try {
-            var result = self.ObfuscateCore.obfuscate(bytes, function (p, label) {
+            // Stage 1: compiler (macro + attribute expansion)
+            var srcText = new TextDecoder().decode(bytes);
+            var expanded = self.Compiler ? self.Compiler.compile(srcText) : srcText;
+            // Stage 2: encode
+            var srcBytes2 = new TextEncoder().encode(expanded);
+            var result = self.ObfuscateCore.obfuscate(srcBytes2, function (p, label) {
               barFill.style.width = Math.round(p * 100) + "%";
             }, protectionSel.value);
             finish(result);
@@ -268,9 +273,9 @@
       worker.onerror = function () {
         runWithoutWorker("Background worker failed to load");
       };
-      // transfer the buffer so a big file doesn't get copied twice
-      var buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      worker.postMessage({ buffer: buf, mode: protectionSel.value }, [buf]);
+      // Send source as a string so worker.js can run compiler.js first.
+      var sourceText = new TextDecoder().decode(bytes);
+      worker.postMessage({ src: sourceText, mode: protectionSel.value });
     });
   });
 

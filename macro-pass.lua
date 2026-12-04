@@ -419,71 +419,6 @@ local function scopelock_block()
     }, "\n")
 end
 
--- ── AR_ANTI_ENVLOGGER() ───────────────────────────────────────────────────────
--- Generates a do...end block containing a random 4–8 subset of the 20
--- environment-logger detection probes (from the dtcbyjerry sample suite).
--- Each probe is wrapped in pcall so a missing API doesn't cascade.
--- Only a probe that actually runs AND fails (via _ar_el_err) triggers error().
-
-local ENVLOGGER_PROBES = {
-    -- 1 movement direction coherence
-    {"local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local root=char:WaitForChild('HumanoidRootPart')","local hum=char:WaitForChild('Humanoid')","local rs=game:GetService('RunService')","local lastPos=root.Position local elapsed=0 local mismatch=0","repeat rs.Heartbeat:Wait()","  local cur=root.Position local delta=cur-lastPos local md=hum.MoveDirection","  if md.Magnitude>0.1 and delta.Magnitude>0.01 then","    local mdf=Vector3.new(md.X,0,md.Z).Unit local df=Vector3.new(delta.X,0,delta.Z).Unit","    if mdf:Dot(df)<0.5 then mismatch+=1 end","  end","  lastPos=cur elapsed+=1","until elapsed>60","if mismatch>10 then _ar_el_err() end"},
-    -- 2 ping validity
-    {"local lp=game:GetService('Players').LocalPlayer","local rs=game:GetService('RunService')","local samples={} local elapsed=0","repeat rs.Heartbeat:Wait()","  local ping=lp:GetNetworkPing()*1000","  table.insert(samples,ping) elapsed+=1","until elapsed>60","if #samples==0 then _ar_el_err() end","local mn=math.huge local mx=-math.huge local tot=0","for _,v in ipairs(samples) do","  if v<0 or v>10000 then _ar_el_err() end","  if v<mn then mn=v end if v>mx then mx=v end tot+=v","end","if mn<=0 or mx<=0 then _ar_el_err() end","local avg=tot/#samples if avg<=0 then _ar_el_err() end"},
-    -- 3 health round-trip
-    {"local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local hum=char:WaitForChild('Humanoid')","local maxH=hum.MaxHealth","if maxH<=0 or type(maxH)~='number' then _ar_el_err() end","local curH=hum.Health","if curH<=0 or curH>maxH or type(curH)~='number' then _ar_el_err() end","hum.Health=maxH task.wait(0.1)","if hum.Health~=maxH then _ar_el_err() end"},
-    -- 4 AssemblyCenterOfMass proximity
-    {"local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local root=char:WaitForChild('HumanoidRootPart')","local rs=game:GetService('RunService')","local samples=0 local matched=0","repeat rs.Heartbeat:Wait()","  local com=root.AssemblyCenterOfMass","  if typeof(com)~='Vector3' then _ar_el_err() end","  if (com-root.Position).Magnitude<20 then matched+=1 end","  samples+=1","until samples>60","if matched==0 or matched/samples<0.8 then _ar_el_err() end"},
-    -- 5 physics gravity fall
-    {"local p=Instance.new('Part')","p.Anchored=false p.Size=Vector3.new(2,2,2)","p.CFrame=CFrame.new(0,50,0) p.CanCollide=true p.Parent=workspace","local sy=p.Position.Y local el=0","repeat game:GetService('RunService').Heartbeat:Wait() el+=1","until p.Position.Y<sy-5 or el>600","if p.Position.Y>=sy-5 then p:Destroy() _ar_el_err() end","p:Destroy()"},
-    -- 6 ScreenGui AbsoluteSize
-    {"local sg=Instance.new('ScreenGui') sg.ResetOnSpawn=false","sg.Parent=game:GetService('Players').LocalPlayer.PlayerGui","local fr=Instance.new('Frame') fr.Size=UDim2.new(1,0,1,0) fr.Parent=sg","task.wait(0.1)","local abs=fr.AbsoluteSize","if abs.X<=0 or abs.Y<=0 or abs.X<100 or abs.Y<100 then sg:Destroy() _ar_el_err() end","sg:Destroy()"},
-    -- 7 viewport size & input device
-    {"local uis=game:GetService('UserInputService')","local vp=workspace.CurrentCamera.ViewportSize","if vp.X<=0 or vp.Y<=0 or vp.X<100 or vp.Y<100 then _ar_el_err() end","if not uis.KeyboardEnabled and not uis.TouchEnabled and not uis.GamepadEnabled then _ar_el_err() end"},
-    -- 8 TweenService midpoint
-    {"local ts=game:GetService('TweenService')","local obj=Instance.new('NumberValue') obj.Value=0 obj.Parent=workspace","local tw=ts:Create(obj,TweenInfo.new(1,Enum.EasingStyle.Linear,Enum.EasingDirection.In),{Value=1})","tw:Play() task.wait(0.5)","local mid=obj.Value","if mid<=0 or mid>=1 or mid<0.3 or mid>0.7 then obj:Destroy() _ar_el_err() end","tw.Completed:Wait() if obj.Value~=1 then obj:Destroy() _ar_el_err() end","obj:Destroy()"},
-    -- 9 camera CFrame/FOV
-    {"local cam=workspace.CurrentCamera","if typeof(cam.CFrame)~='CFrame' then _ar_el_err() end","if cam.CFrame.Position==Vector3.new(0,0,0) then _ar_el_err() end","if cam.FieldOfView<=0 or cam.FieldOfView>120 then _ar_el_err() end"},
-    -- 10 AssemblyMass proportionality
-    {"local p1=Instance.new('Part') p1.Anchored=false p1.Size=Vector3.new(2,2,2) p1.Parent=workspace","local p2=Instance.new('Part') p2.Anchored=false p2.Size=Vector3.new(4,4,4) p2.Parent=workspace","task.wait(0.1)","local m1=p1.AssemblyMass local m2=p2.AssemblyMass","if m1<=0 or m2<=0 or m2<=m1 then p1:Destroy() p2:Destroy() _ar_el_err() end","local ratio=m2/m1 if ratio<3 or ratio>9 then p1:Destroy() p2:Destroy() _ar_el_err() end","p1:Destroy() p2:Destroy()"},
-    -- 11 Raycast surface normal
-    {"local cam=workspace.CurrentCamera","local params=RaycastParams.new() params.FilterType=Enum.RaycastFilterType.Exclude","params.FilterDescendantsInstances={game:GetService('Players').LocalPlayer.Character}","local res=workspace:Raycast(cam.CFrame.Position,Vector3.new(0,-1000,0),params)","if res==nil then _ar_el_err() end","if res.Normal.Y<=0 or res.Distance<=0 then _ar_el_err() end"},
-    -- 12 walk-speed cap
-    {"local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local root=char:WaitForChild('HumanoidRootPart')","local hum=char:WaitForChild('Humanoid')","local rs=game:GetService('RunService')","local lastPos=root.Position local elapsed=0 local detected=false","repeat local dt=rs.Heartbeat:Wait()","  local delta=(root.Position-lastPos).Magnitude","  if delta>(hum.WalkSpeed+10)*dt then detected=true end","  lastPos=root.Position elapsed+=1","until elapsed>60","if detected then _ar_el_err() end"},
-    -- 13 camera-to-character proximity
-    {"local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local root=char:WaitForChild('HumanoidRootPart')","local cam=workspace.CurrentCamera","local rs=game:GetService('RunService')","local s=0 local m=0","repeat rs.Heartbeat:Wait()","  if (cam.CFrame.Position-root.Position).Magnitude<50 then m+=1 end s+=1","until s>60","if m/s<0.8 then _ar_el_err() end","if cam.CameraSubject==nil or not cam.CameraSubject:IsDescendantOf(char) then _ar_el_err() end"},
-}
-
-local function anti_envlogger_block()
-    -- pick 4-8 random probes
-    local count = math.min(#ENVLOGGER_PROBES, rand_int(4, 8))
-    local indices = {}
-    for i = 1, #ENVLOGGER_PROBES do indices[i] = i end
-    -- fisher-yates shuffle
-    for i = #indices, 2, -1 do
-        local j = rand_int(1, i)
-        indices[i], indices[j] = indices[j], indices[i]
-    end
-
-    local lines = {
-        "do -- AR_ANTI_ENVLOGGER",
-        "  local function _ar_el_err() error('[ar] env check failed', 0) end",
-    }
-    for i = 1, count do
-        local probe = ENVLOGGER_PROBES[indices[i]]
-        local ok_var = "_ar_el_ok_" .. i
-        lines[#lines+1] = "  local " .. ok_var .. " = pcall(function()"
-        for _, ln in ipairs(probe) do
-            lines[#lines+1] = "    " .. ln
-        end
-        lines[#lines+1] = "  end)"
-        -- if pcall itself errored (API missing) we skip; only explicit _ar_el_err fires
-        lines[#lines+1] = "  _ = " .. ok_var
-    end
-    lines[#lines+1] = "end"
-    return table.concat(lines, "\n")
-end
-
 -- ── Main pass ─────────────────────────────────────────────────────────────────
 
 function MacroPass.apply(src, options)
@@ -605,15 +540,7 @@ function MacroPass.apply(src, options)
         return scopelock_block()
     end)
 
-    -- 20. AR_ANTI_ENVLOGGER() — inline a random subset of the 20 env-logger
-    --     detection probes (movement coherence, ping, health, physics, etc.)
-    --     Wraps each probe in pcall so API absence doesn't cascade; only a
-    --     probe that *runs and fails* triggers error().
-    src = src:gsub('AR_ANTI_ENVLOGGER%s*%(%s*%)', function()
-        return anti_envlogger_block()
-    end)
-
-    -- 21. No-op markers (stripped cleanly)
+    -- 20. No-op markers (stripped cleanly)
     src = src:gsub("AR_NO_VIRTUALIZE%s*%(%s*%)", "")
     src = src:gsub("AR_VIRTUALIZE%s*%(%s*%)",    "")
     src = src:gsub("AR_JIT_MAX%s*%(%s*%)",       "")
