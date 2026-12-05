@@ -13,6 +13,7 @@
 if AR_OBFUSCATED then return end   -- already obfuscated; real macros are live
 
 -- ── Compile-time flags ───────────────────────────────────────────────────────
+AR_EVAL       = function(value) return value end -- runtime identity in dev mode
 AR_OBFUSCATED = false
 AR_LINE       = 0           -- replaced with literal at obf time; 0 in dev
 
@@ -80,3 +81,25 @@ AR_NO_VIRTUALIZE    = function() end
 AR_VIRTUALIZE       = function() end
 AR_JIT_MAX          = function() end
 AR_VM_MAX           = function() end
+
+-- ── Compatible source macro aliases (Catph / IronBrew0 subset) ────────────────
+-- These aliases are also recognized by Air's compile-time preprocessor.
+FUS_OBFUSCATED = AR_OBFUSCATED
+FUS_LINE       = AR_LINE
+FUS_ENCSTR     = AR_ENCSTR
+FUS_ENCNUM     = AR_ENCNUM
+FUS_OPAQUE     = AR_OPAQUE
+FUS_CRASH      = AR_CRASH
+FUS_NO_VIRTUALIZE = AR_NO_VIRTUALIZE
+FUS_VIRTUALIZE    = AR_VIRTUALIZE
+
+LC_OBFUSCATED = AR_OBFUSCATED
+LC_LINE       = AR_LINE
+LC_ENCSTR     = AR_ENCSTR
+LC_ENCNUM     = AR_ENCNUM
+LC_OPAQUE     = AR_OPAQUE
+LC_CRASH      = AR_CRASH
+LC_NO_VIRTUALIZE = AR_NO_VIRTUALIZE
+LC_VIRTUALIZE    = AR_VIRTUALIZE
+LC_JIT_MAX       = AR_JIT_MAX
+LC_VM_MAX        = AR_VM_MAX

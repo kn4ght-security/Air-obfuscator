@@ -5,7 +5,7 @@
 //    raw Luau source
 //      → AttributePass   (AR_ATTRIBUTES — Luraph-style: first-statement,
 //                         inherited, scope-aware)
-//      → MacroPass       (all AR_ macro expansions)
+//      → MacroPass       (AR_ macros + compatible FUS_/LC_ aliases)
 //      → obfuscate()     (encode / VM / CFF)
 //
 //  KEY DESIGN DECISIONS matching the Luraph spec:
@@ -94,7 +94,7 @@ function _findEnd(src, start) {
   while (i < len && depth > 0) {
     var c = src[i];
     if (c === "-" && src[i+1] === "-") { i = _skipComment(src, i); continue; }
-    if (c === '"' || c === "'" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
+    if (c === '"' || c === "'" || c === "`" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
       i = _skipString(src, i); continue;
     }
     var kw = src.slice(i).match(/^([a-z]+)/);
@@ -116,7 +116,7 @@ function _findCloseParen(src, i) {
   while (i < len) {
     var c = src[i];
     if (c === "-" && src[i+1] === "-") { i = _skipComment(src, i); continue; }
-    if (c === '"' || c === "'" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
+    if (c === '"' || c === "'" || c === "`" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
       i = _skipString(src, i); continue;
     }
     if (c === "(") { depth++; i++; }
@@ -399,7 +399,7 @@ var AttributePass = {
       var c = src[i];
 
       // skip strings
-      if (c === '"' || c === "'" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
+      if (c === '"' || c === "'" || c === "`" || (c === "[" && (src[i+1] === "[" || src[i+1] === "="))) {
         i = _skipString(src, i); continue;
       }
       // skip comments
@@ -555,159 +555,334 @@ function _hasAnyGuard(cfg) {
     cfg.inline || cfg.noupvals || cfg.unroll || cfg.deadcode || cfg.spin;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  MACRO GENERATORS (all AR_ macros)
-// ═══════════════════════════════════════════════════════════════════════════
+// ── Lexical helpers shared by compile-time macro processing ───────────────────
+function _isIdentStart(ch) { return !!ch && /[A-Za-z_]/.test(ch); }
+function _isIdentPart(ch) { return !!ch && /[A-Za-z0-9_]/.test(ch); }
 
-function _antihook(msg, silent) {
-  var errLine = silent
-    ? "    -- AR_ANTIHOOK_SILENT"
-    : "    error("+(msg?'"'+msg.replace(/"/g,'\\"')+'"':'"[ar] hooked function detected"')+",0)";
-  return ["do",_ISEXEC,"if _ar_isexec then",
-    "  local _ok=true",
-    "  for _,_f in ipairs({string.byte,string.char,tostring,pcall,error}) do",
-    "    if _ar_isexec(_f) then _ok=false break end","  end",
-    "  if not _ok then",errLine,"  end","end","end"].join("\n");
+function _readIdentifier(src, i) {
+  var j = i + 1;
+  while (j < src.length && _isIdentPart(src[j])) j++;
+  return { value: src.slice(i, j), end: j };
 }
-function _antidump() {
-  var noise=[]; for(var i=0;i<_ri(6,12);i++) noise.push(_charCall(_ri(33,126)));
-  var da=_ri(100,9999),db=_ri(2,15);
-  var tc="table.concat", tcP=[];
-  for(var i2=0;i2<tc.length;i2++){var d=_ri(1,20);tcP.push("string.char("+(tc.charCodeAt(i2)+d)+" - "+d+")");}
-  return ["do",
-    "  local _sc="+_strAsCC("string"),
-    "  local _tb="+_strAsCC("table"),
-    "  local _noise=table.concat({"+noise.join(",")+"})",
-    "  local _dead=math.floor(math.random()*0+"+da+"*"+db+"*0)",
-    "  local _tc2=table.concat({"+tcP.join(",")+"})",
-    "  local _ok=(_sc~=nil) and (_tb~=nil)",
-    "  if not _ok then error("+_strAsCC("[ar] anti-dump failed")+",0) end",
-    "  _=_noise _=_dead _=_tc2","end"].join("\n");
-}
-function _fakeenv() {
-  var t=["game","workspace","Players","script","require","getfenv","setfenv"];
-  var ls=["do",
-    "  local _mt={__index=function()error('',0)end,__call=function()error('',0)end,__newindex=function()error('',0)end}",
-    "  local function _p() local t={} setmetatable(t,_mt) return t end"];
-  t.forEach(function(n){ ls.push("  local "+n+"=_p() --ar:shadow"); });
-  ls.push("end"); return ls.join("\n");
-}
-function _trustcheck() {
-  var id=_ri(1000,9999);
-  return ["do","  local _mt=math.type local _tm=table.move local _sf=string.format",
-    "  local _ok=true","  if type(getfenv)=='function' then","    local _e=getfenv(0)",
-    "    _ok=_ok and(_e.math and _e.math.type==_mt)",
-    "      and(_e.table and _e.table.move==_tm)",
-    "      and(_e.string and _e.string.format==_sf)","  end",
-    "  if not _ok then error('[ar] trust "+id+"',0) end","end"].join("\n");
-}
-function _hashcheck() {
-  var s="AR_HCS_"+_ri(10000,99999), exp=_xorHash(s), id=_ri(1000,9999);
-  return ["do","  local _s="+_strAsCC(s),"  local _h=0",
-    "  for _i=1,#_s do _h=bit32.bxor(_h,string.byte(_s,_i)) end",
-    "  if _h~="+exp+" then error('[ar] hash "+id+"',0) end","end"].join("\n");
-}
-function _deadblock() {
-  var a=_ri(1,999),b=_ri(1000,9999),ds=_strAsCC("dead_"+_ri(100,999));
-  return ["do","  if math.huge<"+a+" and math.huge<"+b+" then",
-    "    local _s="+ds,"    local _t={}",
-    "    for _i=1,#_s do _t[_i]=string.byte(_s,_i) end",
-    "    error(table.concat(_t),0)","  end","end"].join("\n");
-}
-function _bogospin(n) {
-  n=Math.min(Math.max(n||4,1),32);
-  var a="_s"+_ri(100,999),it="_i"+_ri(100,999);
-  return ["do","  local "+a+"="+_ri(1,255),
-    "  for "+it+"=1,"+n+" do",
-    "    "+a+"=bit32.bxor("+a+","+it+"*"+_ri(1,7)+")",
-    "    "+a+"="+a+"%256","  end","  _="+a,"end"].join("\n");
-}
-function _strblend(s) {
-  if (s.length<=3) return '"'+s+'"';
-  var pieces=[],cursor=0,slices=Math.min(4,Math.max(2,Math.floor(s.length/4)));
-  for(var i=0;i<slices-1;i++){
-    var rem=s.length-cursor,take=Math.max(1,Math.floor(rem*2/(slices-i)));
-    take=Math.min(take,rem-(slices-i-1));
-    pieces.push('"'+s.slice(cursor,cursor+take)+'"');
-    cursor+=take;
+
+function _skipTrivia(src, i) {
+  while (i < src.length) {
+    if (/\s/.test(src[i])) { i++; continue; }
+    if (src[i] === "-" && src[i + 1] === "-") { i = _skipComment(src, i); continue; }
+    break;
   }
-  pieces.push('"'+s.slice(cursor)+'"');
-  return pieces.join(" .. ");
-}
-function _watermark(tag) {
-  tag=tag||("AR_WM_"+_ri(10000,99999));
-  var key=_ri(1,127),enc=[];
-  for(var i=tag.length-1;i>=0;i--) enc.push((tag.charCodeAt(i)^key)&0xff);
-  var id=_ri(1000,9999);
-  return ["do","  local _k="+key,"  local _t={"+enc.join(",")+"}","  local _r={}",
-    "  for _i=#_t,1,-1 do _r[#_r+1]=string.char(bit32.bxor(_t[_i],_k)) end",
-    "  local _s=table.concat(_r)","  if _s~=_s then error('[ar] wm "+id+"',0) end",
-    "  _=_s","end"].join("\n");
-}
-function _scopelock() {
-  var id=_ri(1000,9999);
-  return ["do","  local _sb=string.byte local _sc=string.char local _tc=table.concat",
-    "  local _ok=(_sb(_sc(65),1)==65) and(_tc({_sc(66),_sc(67)})=='BC')",
-    "  if not _ok then error('[ar] scope "+id+"',0) end",
-    "  if _sb~=string.byte or _sc~=string.char or _tc~=table.concat then",
-    "    error('[ar] scope id "+id+"',0)","  end","end"].join("\n");
+  return i;
 }
 
-// Anti-envlogger probes
-var _EL_PROBES = [
-  ["local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local root=char:WaitForChild('HumanoidRootPart')","local hum=char:WaitForChild('Humanoid')","local rs=game:GetService('RunService')","local lp2=root.Position local el=0 local mm=0","repeat rs.Heartbeat:Wait()","  local cur=root.Position local delta=cur-lp2 local md=hum.MoveDirection","  if md.Magnitude>0.1 and delta.Magnitude>0.01 then","    if Vector3.new(md.X,0,md.Z).Unit:Dot(Vector3.new(delta.X,0,delta.Z).Unit)<0.5 then mm+=1 end","  end","  lp2=cur el+=1","until el>60","if mm>10 then error('[ar] env',0) end"],
-  ["local lp=game:GetService('Players').LocalPlayer","local rs=game:GetService('RunService')","local s={} local el=0","repeat rs.Heartbeat:Wait()","  table.insert(s,lp:GetNetworkPing()*1000) el+=1","until el>60","if #s==0 then error('[ar] env',0) end","local mn=math.huge local mx=-math.huge","for _,v in ipairs(s) do if v<0 or v>10000 then error('[ar] env',0) end if v<mn then mn=v end if v>mx then mx=v end end","if mn<=0 or mx<=0 then error('[ar] env',0) end"],
-  ["local lp=game:GetService('Players').LocalPlayer","local char=lp.Character or lp.CharacterAdded:Wait()","local hum=char:WaitForChild('Humanoid')","if hum.MaxHealth<=0 or type(hum.MaxHealth)~='number' then error('[ar] env',0) end","hum.Health=hum.MaxHealth task.wait(0.1)","if hum.Health~=hum.MaxHealth then error('[ar] env',0) end"],
-  ["local vp=workspace.CurrentCamera.ViewportSize","if vp.X<=0 or vp.Y<=0 or vp.X<100 or vp.Y<100 then error('[ar] env',0) end","local uis=game:GetService('UserInputService')","if not uis.KeyboardEnabled and not uis.TouchEnabled and not uis.GamepadEnabled then error('[ar] env',0) end"],
-  ["local cam=workspace.CurrentCamera","if typeof(cam.CFrame)~='CFrame' then error('[ar] env',0) end","if cam.CFrame.Position==Vector3.new(0,0,0) then error('[ar] env',0) end","if cam.FieldOfView<=0 or cam.FieldOfView>120 then error('[ar] env',0) end"],
-];
-function _antiEnvLogger() {
-  var count=Math.min(_EL_PROBES.length,_ri(3,6));
-  var idx=_EL_PROBES.map(function(_,i){return i;});
-  for(var i=idx.length-1;i>0;i--){var j=_ri(0,i);var t=idx[i];idx[i]=idx[j];idx[j]=t;}
-  var lines=["do -- AR_ANTI_ENVLOGGER","  local function _el_err() error('[ar] env check failed',0) end"];
-  for(var pi=0;pi<count;pi++){
-    var probe=_EL_PROBES[idx[pi]],ov="_el_ok_"+pi;
-    lines.push("  local "+ov+"=pcall(function()");
-    for(var li=0;li<probe.length;li++) lines.push("    "+probe[li]);
-    lines.push("  end)","  _="+ov);
+// Rewrite identifier tokens only in code. Strings, long strings and comments
+// are copied verbatim, so macro-looking text inside them is never changed.
+function _rewriteCodeIdentifiers(src, mapper) {
+  var out = "", i = 0;
+  while (i < src.length) {
+    if (src[i] === "-" && src[i + 1] === "-") {
+      var ce = _skipComment(src, i);
+      out += src.slice(i, ce); i = ce; continue;
+    }
+    if (src[i] === "'" || src[i] === '"' || src[i] === "`" ||
+        (src[i] === "[" && (src[i + 1] === "[" || src[i + 1] === "="))) {
+      var se = _skipString(src, i);
+      out += src.slice(i, se); i = se; continue;
+    }
+    if (_isIdentStart(src[i])) {
+      var tok = _readIdentifier(src, i);
+      var replacement = mapper(tok.value, i, src);
+      out += replacement == null ? tok.value : String(replacement);
+      i = tok.end; continue;
+    }
+    out += src[i++];
   }
-  lines.push("end"); return lines.join("\n");
+  return out;
 }
 
+// A compatibility subset of source-level macros found in Catph and IronBrew0.
+// These are aliases only; they map to features Air already implements.
+var _MACRO_ALIASES = {
+  FUS_OBFUSCATED: "AR_OBFUSCATED",
+  FUS_LINE: "AR_LINE",
+  FUS_ENCSTR: "AR_ENCSTR",
+  FUS_ENCNUM: "AR_ENCNUM",
+  FUS_OPAQUE: "AR_OPAQUE",
+  FUS_CRASH: "AR_CRASH",
+  FUS_NO_VIRTUALIZE: "AR_NO_VIRTUALIZE",
+  FUS_VIRTUALIZE: "AR_VIRTUALIZE",
+  LC_OBFUSCATED: "AR_OBFUSCATED",
+  LC_LINE: "AR_LINE",
+  LC_ENCSTR: "AR_ENCSTR",
+  LC_ENCNUM: "AR_ENCNUM",
+  LC_OPAQUE: "AR_OPAQUE",
+  LC_CRASH: "AR_CRASH",
+  LC_NO_VIRTUALIZE: "AR_NO_VIRTUALIZE",
+  LC_VIRTUALIZE: "AR_VIRTUALIZE",
+  LC_JIT_MAX: "AR_JIT_MAX",
+  LC_VM_MAX: "AR_VM_MAX"
+};
+
+function _rewriteMacroAliases(src) {
+  return _rewriteCodeIdentifiers(src, function(name) {
+    return Object.prototype.hasOwnProperty.call(_MACRO_ALIASES, name)
+      ? _MACRO_ALIASES[name] : null;
+  });
+}
+
+// ── Restricted compile-time numeric evaluator ─────────────────────────────────
+// AR_EVAL accepts numeric arithmetic only. It never executes user Lua/Luau.
+// Grammar: numeric literals, parentheses, unary +/- and + - * / % ^.
+// Exponentiation follows Lua precedence and is right-associative.
+function _tokenizeNumericExpr(input) {
+  var tokens = [], i = 0;
+  while (i < input.length) {
+    var ch = input[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(input[i + 1] || ""))) {
+      var start = i;
+      if (ch === ".") {
+        i++;
+        while (/[0-9]/.test(input[i] || "")) i++;
+      } else {
+        while (/[0-9]/.test(input[i] || "")) i++;
+        if (input[i] === "." && input[i + 1] !== ".") {
+          i++;
+          while (/[0-9]/.test(input[i] || "")) i++;
+        }
+      }
+      if (input[i] === "e" || input[i] === "E") {
+        var expStart = i++;
+        if (input[i] === "+" || input[i] === "-") i++;
+        var digitStart = i;
+        while (/[0-9]/.test(input[i] || "")) i++;
+        if (digitStart === i) throw new Error("AR_EVAL: malformed scientific notation at " + expStart);
+      }
+      var raw = input.slice(start, i);
+      var value = Number(raw);
+      if (!Number.isFinite(value)) throw new Error("AR_EVAL: invalid numeric literal");
+      tokens.push({ type: "number", value: value, raw: raw });
+      continue;
+    }
+    if ("()+-*/%^".indexOf(ch) >= 0) {
+      tokens.push({ type: ch, value: ch });
+      i++;
+      continue;
+    }
+    throw new Error("AR_EVAL only accepts numeric arithmetic");
+  }
+  if (!tokens.length) throw new Error("AR_EVAL: empty expression");
+  return tokens;
+}
+
+function _evalNumericExpr(input) {
+  var tokens = _tokenizeNumericExpr(input), p = 0;
+  function peek() { return tokens[p] && tokens[p].type; }
+  function primary() {
+    var t = tokens[p++];
+    if (!t) throw new Error("AR_EVAL: expected a number");
+    if (t.type === "number") return t.value;
+    if (t.type === "(") {
+      var v = expression();
+      if (peek() !== ")") throw new Error("AR_EVAL: missing closing parenthesis");
+      p++;
+      return v;
+    }
+    throw new Error("AR_EVAL: expected a number");
+  }
+  // Lua precedence: exponentiation binds more tightly than unary +/-.
+  function power() {
+    var a = primary();
+    if (peek() === "^") {
+      p++;
+      a = Math.pow(a, unary());
+    }
+    return a;
+  }
+  function unary() {
+    if (peek() === "+") { p++; return unary(); }
+    if (peek() === "-") { p++; return -unary(); }
+    return power();
+  }
+  function product() {
+    var a = unary();
+    while (peek() === "*" || peek() === "/" || peek() === "%") {
+      var op = tokens[p++].type, b = unary();
+      if ((op === "/" || op === "%") && b === 0) throw new Error("AR_EVAL: division by zero");
+      if (op === "*") a *= b;
+      else if (op === "/") a /= b;
+      else a = a - Math.floor(a / b) * b; // Lua modulo semantics
+    }
+    return a;
+  }
+  function expression() {
+    var a = product();
+    while (peek() === "+" || peek() === "-") {
+      var op = tokens[p++].type, b = product();
+      a = op === "+" ? a + b : a - b;
+    }
+    return a;
+  }
+  var result = expression();
+  if (p !== tokens.length) throw new Error("AR_EVAL: unexpected token");
+  if (!Number.isFinite(result) || Math.abs(result) > 1e15)
+    throw new Error("AR_EVAL: result is outside the supported range");
+  return Object.is(result, -0) ? "0" : String(result);
+}
+
+// Expand AR_EVAL(...) only in code. The scanner respects short/long strings,
+// comments, identifier boundaries, nested parentheses and multiline calls.
+function _expandEvalMacros(src) {
+  var out = "", i = 0;
+  while (i < src.length) {
+    if (src[i] === "-" && src[i + 1] === "-") {
+      var ce = _skipComment(src, i);
+      out += src.slice(i, ce); i = ce; continue;
+    }
+    if (src[i] === "'" || src[i] === '"' || src[i] === "`" ||
+        (src[i] === "[" && (src[i + 1] === "[" || src[i + 1] === "="))) {
+      var se = _skipString(src, i);
+      out += src.slice(i, se); i = se; continue;
+    }
+    if (_isIdentStart(src[i])) {
+      var tok = _readIdentifier(src, i);
+      if (tok.value !== "AR_EVAL") {
+        out += tok.value; i = tok.end; continue;
+      }
+      var open = _skipTrivia(src, tok.end);
+      if (src[open] !== "(") {
+        out += tok.value; i = tok.end; continue;
+      }
+      var close = _findCloseParen(src, open);
+      if (close <= open + 1 || src[close - 1] !== ")")
+        throw new Error("AR_EVAL: unterminated or empty macro call");
+      out += _evalNumericExpr(src.slice(open + 1, close - 1));
+      i = close;
+      continue;
+    }
+    out += src[i++];
+  }
+  return out;
+}
+
+// Fold only simple compile-time AR_OBFUSCATED conditions. This scanner counts
+// nested Lua blocks and ignores keywords inside comments and string literals.
+function _findThenToken(src, from) {
+  var i = from;
+  while (i < src.length) {
+    if (src[i] === "-" && src[i + 1] === "-") { i = _skipComment(src, i); continue; }
+    if (src[i] === "'" || src[i] === '"' || src[i] === "`" ||
+        (src[i] === "[" && (src[i + 1] === "[" || src[i + 1] === "="))) {
+      i = _skipString(src, i); continue;
+    }
+    if (_isIdentStart(src[i])) {
+      var t = _readIdentifier(src, i);
+      if (t.value === "then") return { start: i, end: t.end };
+      i = t.end; continue;
+    }
+    i++;
+  }
+  return null;
+}
+
+function _findIfEnd(src, bodyStart) {
+  var i = bodyStart, depth = 1, elseToken = null;
+  while (i < src.length) {
+    if (src[i] === "-" && src[i + 1] === "-") { i = _skipComment(src, i); continue; }
+    if (src[i] === "'" || src[i] === '"' || src[i] === "`" ||
+        (src[i] === "[" && (src[i + 1] === "[" || src[i + 1] === "="))) {
+      i = _skipString(src, i); continue;
+    }
+    if (_isIdentStart(src[i])) {
+      var t = _readIdentifier(src, i), k = t.value;
+      if (k === "if" || k === "function" || k === "do" || k === "repeat") depth++;
+      else if (k === "end" || k === "until") {
+        depth--;
+        if (depth === 0) return { endStart: i, end: t.end, elseToken: elseToken };
+      } else if (k === "else" && depth === 1) {
+        if (elseToken) return null;
+        elseToken = { start: i, end: t.end };
+      } else if (k === "elseif" && depth === 1) {
+        return null; // Leave elseif chains untouched rather than miscompile them.
+      }
+      i = t.end; continue;
+    }
+    i++;
+  }
+  return null;
+}
+
+function _foldObfuscatedBranches(src) {
+  var changed = true, passes = 0;
+  while (changed && passes++ < 50) {
+    changed = false;
+    var i = 0;
+    while (i < src.length) {
+      if (src[i] === "-" && src[i + 1] === "-") { i = _skipComment(src, i); continue; }
+      if (src[i] === "'" || src[i] === '"' || src[i] === "`" ||
+          (src[i] === "[" && (src[i + 1] === "[" || src[i + 1] === "="))) {
+        i = _skipString(src, i); continue;
+      }
+      if (_isIdentStart(src[i])) {
+        var t = _readIdentifier(src, i);
+        if (t.value === "if") {
+          var thenToken = _findThenToken(src, t.end);
+          if (thenToken) {
+            var cond = src.slice(t.end, thenToken.start).trim().replace(/\s+/g, " ");
+            var isNegated = cond === "not AR_OBFUSCATED";
+            var isPositive = cond === "AR_OBFUSCATED";
+            if (isNegated || isPositive) {
+              var bodyStart = thenToken.end;
+              var block = _findIfEnd(src, bodyStart);
+              if (block) {
+                var chosen;
+                if (isPositive) chosen = src.slice(bodyStart, block.elseToken ? block.elseToken.start : block.endStart);
+                else chosen = block.elseToken ? src.slice(block.elseToken.end, block.endStart) : "";
+                src = src.slice(0, i) + chosen + src.slice(block.end);
+                changed = true;
+                break;
+              }
+            }
+          }
+        }
+        i = t.end; continue;
+      }
+      i++;
+    }
+  }
+  return src;
+}
 // ═══════════════════════════════════════════════════════════════════════════
-//  MACRO PASS  — regex-based substitution of all AR_ macros
+//  MACRO PASS  — source macro expansion and compile-time evaluation
 // ═══════════════════════════════════════════════════════════════════════════
 
 var MacroPass = {
   apply: function(src) {
 
-    // 0. Attribute pass first (structural, regex can't do it)
-    src = AttributePass.apply(src);
-
-    // 1. AR_OBFUSCATED branch folding
-    var changed=true,guard=0;
-    while(changed&&guard++<50){
-      changed=false;
-      var r;
-      r=src.match(/if\s+not\s+AR_OBFUSCATED\s+then([\s\S]*?)else([\s\S]*?)end\b/);
-      if(r){src=src.replace(r[0],r[2]);changed=true;continue;}
-      r=src.match(/if\s+not\s+AR_OBFUSCATED\s+then([\s\S]*?)end\b/);
-      if(r){src=src.replace(r[0],"");changed=true;continue;}
-      r=src.match(/if\s+AR_OBFUSCATED\s+then([\s\S]*?)else([\s\S]*?)end\b/);
-      if(r){src=src.replace(r[0],r[1]);changed=true;continue;}
-      r=src.match(/if\s+AR_OBFUSCATED\s+then([\s\S]*?)end\b/);
-      if(r){src=src.replace(r[0],r[1]);changed=true;continue;}
-    }
-
-    // 2. AR_LINE
-    src=src.replace(/AR_LINE(?!\s*\()/g,function(m,offset){
-      var n=1; for(var i=0;i<Math.min(offset,src.length);i++) if(src[i]==="\n")n++;
-      return String(n);
+    // 0. Normalize compatible source macro aliases, then resolve source-line
+    // markers before any branch expansion can change line positions.
+    src = _rewriteMacroAliases(src);
+    src = _rewriteCodeIdentifiers(src, function(name, offset, source) {
+      if (name !== "AR_LINE") return null;
+      var next = _skipTrivia(source, offset + name.length);
+      if (source[next] === "(") return null;
+      var line = 1;
+      for (var i = 0; i < offset; i++) if (source[i] === "\n") line++;
+      return String(line);
     });
 
-    // 3. AR_OBFUSCATED → true
-    src=src.replace(/\bAR_OBFUSCATED\b/g,"true");
+    // 1. Attribute pass first (structural, regex can't do it).
+    src = AttributePass.apply(src);
+
+    // 2. Fold supported AR_OBFUSCATED branches with a block-aware scanner.
+    src = _foldObfuscatedBranches(src);
+
+    // 3. AR_EVAL: restricted compile-time arithmetic; no user code execution.
+    src = _expandEvalMacros(src);
+
+    // 4. Replace the remaining compile-time flag only as a code identifier.
+    src = _rewriteCodeIdentifiers(src, function(name) {
+      return name === "AR_OBFUSCATED" ? "true" : null;
+    });
 
     // 4. AR_ENCSTR
     src=src.replace(/AR_ENCSTR\s*\(\s*(['"])(.*?)\1\s*\)/g,function(_,q,b){return q+b+q;});

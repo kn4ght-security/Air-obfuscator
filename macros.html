@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macros &amp; Attributes — Air Obfuscator</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="snow" aria-hidden="true"></canvas>
+<div class="wrap">
+  <header><strong><a href="index.html">Air Obfuscator</a></strong></header>
+  <h1>Macros &amp; Attributes</h1>
+  <p class="lead">Air's browser compiler processes supported AR_ macros and a limited FUS_/LC_ compatibility subset before the encoding stage. These are obfuscator-specific compile-time features, not built-in Luau syntax.</p>
+
+  <section class="panel">
+    <h2>Compile-time evaluation</h2>
+    <p><code>AR_EVAL(expression)</code> evaluates a restricted numeric expression during compilation and replaces it with a number literal.</p>
+    <pre><code>local answer = AR_EVAL((10 + 2) * 3)
+-- becomes:
+local answer = 36</code></pre>
+    <p>Supported operators: <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>^</code>, unary plus/minus, and parentheses. Decimal and scientific-notation numbers are supported.</p>
+    <p><strong>Safety:</strong> AR_EVAL does not run Lua/Luau code. Identifiers, function calls, strings, and variable lookups are rejected. Division by zero and non-finite or excessively large results are rejected. Exponentiation follows Lua precedence and is right-associative; modulo follows Lua's sign convention.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Compile-time flags</h2>
+    <ul>
+      <li><code>AR_OBFUSCATED</code> — replaced with <code>true</code> in the obfuscated build.</li>
+      <li><code>AR_LINE</code> — replaced with the source line number.</li>
+      <li><code>AR_EVAL(...)</code> — evaluates restricted numeric arithmetic before encoding.</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>String and number macros</h2>
+    <ul>
+      <li><code>AR_ENCSTR("text")</code> — string marker handled by the encoder.</li>
+      <li><code>AR_ENCNUM(number)</code> — number marker handled by the encoder.</li>
+      <li><code>AR_OPAQUE(expression)</code> — wraps an expression.</li>
+      <li><code>AR_STRBLEND("text")</code> — splits a string into concatenated pieces.</li>
+      <li><code>AR_WATERMARK("tag")</code> — emits a runtime watermark block.</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Compatible macro aliases</h2>
+    <p>Air recognizes a limited source-level compatibility subset inspired by the Catph and IronBrew0 macro passes. These names are aliases for existing Air macros; they do not import the original projects' VM or compiler implementations.</p>
+    <ul>
+      <li><code>FUS_OBFUSCATED</code> / <code>LC_OBFUSCATED</code> → <code>AR_OBFUSCATED</code></li>
+      <li><code>FUS_LINE</code> / <code>LC_LINE</code> → <code>AR_LINE</code></li>
+      <li><code>FUS_ENCSTR</code> / <code>LC_ENCSTR</code> → <code>AR_ENCSTR</code></li>
+      <li><code>FUS_ENCNUM</code> / <code>LC_ENCNUM</code> → <code>AR_ENCNUM</code></li>
+      <li><code>FUS_OPAQUE</code> / <code>LC_OPAQUE</code> → <code>AR_OPAQUE</code></li>
+      <li><code>FUS_CRASH</code> / <code>LC_CRASH</code> → <code>AR_CRASH</code></li>
+      <li><code>FUS_NO_VIRTUALIZE</code>, <code>FUS_VIRTUALIZE</code>, <code>LC_NO_VIRTUALIZE</code>, <code>LC_VIRTUALIZE</code>, <code>LC_JIT_MAX</code>, and <code>LC_VM_MAX</code> → Air's corresponding no-op markers</li>
+    </ul>
+    <p>Alias rewriting is token-aware and does not alter matching text inside quoted strings, long-bracket strings, or comments. Macros that require another project's custom VM opcodes (for example Boronide's <code>HF_GETSTACK</code>) or custom function/runtime semantics are not imported. This is a compatibility subset, not drop-in compatibility with Catph, IronBrew0, or other obfuscators.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Per-function attributes</h2>
+    <p>Place <code>AR_ATTRIBUTES(...)</code> as the first statement inside a function to select its supported attribute configuration.</p>
+    <pre><code>local function calculate(a, b)
+    AR_ATTRIBUTES(AR_FAST)
+    return a + b
+end</code></pre>
+    <p>Available attribute names include <code>AR_FAST</code>, <code>AR_BALANCED</code>, <code>AR_SECURE</code>, <code>AR_ENCRYPT</code>, <code>AR_VM_NONE</code>, <code>AR_VM_LIGHT</code>, <code>AR_VM_HEAVY</code>, <code>AR_GUARD_*</code>, <code>AR_INLINE</code>, <code>AR_NO_UPVALUES</code>, <code>AR_UNROLL</code>, <code>AR_DEADCODE(n)</code>, and <code>AR_SPIN(n)</code>.</p>
+    <p>Attribute hints are not all independently implemented by the encoder. In particular, VM-tier, inline, upvalue, and loop-unroll settings may currently be emitted as hints rather than changing the encoder's transformation behavior.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Other source macros</h2>
+    <p>The compiler also recognizes <code>AR_CRASH()</code>, <code>AR_DEADBLOCK()</code>, <code>AR_BOGOSPIN(n)</code>, <code>AR_ANTIHOOK()</code>, <code>AR_ANTIHOOK_SILENT()</code>, <code>AR_FAKEENV()</code>, <code>AR_TRUSTCHECK()</code>, <code>AR_ANTIDUMP()</code>, <code>AR_HASHCHECK()</code>, <code>AR_DEADFUNC(n)</code>, and <code>AR_SCOPELOCK()</code>.</p>
+    <p>These are source transformations, not guarantees that a script cannot be inspected, modified, or bypassed. Test each generated script in the intended Luau runtime.</p>
+  </section>
+  <p><a href="index.html">← Back to obfuscator</a></p>
+</div>
+<footer>Air Obfuscator</footer>
+<script src="snow.js"></script>
+</body>
+</html>

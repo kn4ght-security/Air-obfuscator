@@ -1,4 +1,7 @@
--- Air Obfuscator — AR macro preprocessor (source-level, before encode)
+-- Air Obfuscator — legacy Lua reference macro preprocessor.
+-- The browser app currently runs compiler.js; this Lua file is not loaded by worker.js.
+-- Keep its documented AR_ macro names aligned with macros.html when maintaining it.
+-- AR_EVAL and the FUS_/LC_ alias subset are implemented in compiler.js only.
 -- Prefix: AR_
 -- ┌─────────────────────────────────────────────────────────────────────────┐
 -- │  Macro reference                                                        │
