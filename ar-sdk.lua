@@ -4,7 +4,7 @@
 --
 -- Usage (Roblox):
 --   if not AR_OBFUSCATED then
---       loadstring(game:HttpGet("https://your-host/ar-sdk.lua"))()
+--       loadstring(game:HttpGet("https://raw.githubusercontent.com/kn4ght-security/air-sdk/main/ar-sdk.lua"))()
 --   end
 --
 -- Usage (plain Lua):
